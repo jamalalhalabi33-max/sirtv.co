@@ -1,0 +1,6 @@
+{
+  "name": "Sir TV",
+  "description": "Live football matches, TV channels, and sports streaming powered by native ExoPlayer",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

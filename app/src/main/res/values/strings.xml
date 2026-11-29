@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Sir TV</string>
+    <string name="nav_matches">المباريات</string>
+    <string name="nav_standings">الترتيب</string>
+    <string name="nav_news">الأخبار</string>
+    <string name="nav_leagues">البطولات</string>
+    <string name="tab_yesterday">الأمس</string>
+    <string name="tab_today">اليوم</string>
+    <string name="tab_tomorrow">الغد</string>
+    <string name="retry">إعادة المحاولة</string>
+    <string name="back">رجوع</string>
+</resources>
