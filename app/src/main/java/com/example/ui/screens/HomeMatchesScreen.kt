@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
+import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -27,23 +30,24 @@ import androidx.compose.material.icons.outlined.SportsSoccer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -57,6 +61,35 @@ import com.example.ui.components.MatchesSkeletonList
 import com.example.ui.components.TeamCrest
 import com.example.ui.theme.LivePulseRed
 import com.example.ui.theme.TabularNumberStyle
+
+private val CardSingleShape = RoundedCornerShape(12.dp)
+private val CardTopShape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
+private val CardBottomShape = RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp)
+private val BadgePillShape = RoundedCornerShape(8.dp)
+
+@Immutable
+private sealed interface MatchListRow {
+    val key: String
+    val contentType: String
+
+    @Immutable
+    data class LeagueHeader(
+        val leagueName: String,
+        val countText: String,
+        val isFirstHeader: Boolean,
+        override val key: String,
+        override val contentType: String = "league_header"
+    ) : MatchListRow
+
+    @Immutable
+    data class MatchCardRow(
+        val match: Match,
+        val isFirstInGroup: Boolean,
+        val isLastInGroup: Boolean,
+        override val key: String,
+        override val contentType: String = "match_row"
+    ) : MatchListRow
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,8 +123,8 @@ fun HomeMatchesScreen(
         }
     }
 
-    val filteredMatches = remember(matches, selectedLeagueFilter, searchQuery) {
-        matches.filter { match ->
+    val flatListRows = remember(matches, selectedLeagueFilter, searchQuery) {
+        val filtered = matches.filter { match ->
             val filterOk = when (selectedLeagueFilter) {
                 "الكل" -> true
                 "مباشر" -> match.status == MatchStatus.LIVE
@@ -105,14 +138,51 @@ fun HomeMatchesScreen(
             }
             filterOk && queryOk
         }
+
+        val grouped = filtered.groupBy { it.league }
+        val result = ArrayList<MatchListRow>(filtered.size + grouped.size)
+        var groupIndex = 0
+        grouped.forEach { (leagueName, leagueMatches) ->
+            result.add(
+                MatchListRow.LeagueHeader(
+                    leagueName = leagueName,
+                    countText = "${leagueMatches.size}",
+                    isFirstHeader = groupIndex == 0,
+                    key = "hdr_$leagueName"
+                )
+            )
+            val lastIdx = leagueMatches.lastIndex
+            leagueMatches.forEachIndexed { idx, match ->
+                result.add(
+                    MatchListRow.MatchCardRow(
+                        match = match,
+                        isFirstInGroup = idx == 0,
+                        isLastInGroup = idx == lastIdx,
+                        key = "m_${match.id}"
+                    )
+                )
+            }
+            groupIndex++
+        }
+        result
     }
 
-    val groupedByLeague = remember(filteredMatches) {
-        filteredMatches.groupBy { it.league }
-    }
+    // Hoist CompositionLocal and theme reads ONCE above LazyColumn
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val crestSizePx = remember(density) { with(density) { 42.dp.roundToPx() } }
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+    val onBackgroundColor = MaterialTheme.colorScheme.onBackground
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val plateColor = surfaceVariantColor.copy(alpha = 0.55f)
+    val listState = rememberLazyListState()
 
     Column(modifier = modifier.fillMaxSize()) {
-        // Day segmented control + Search button with generous outer spacing
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -123,24 +193,25 @@ fun HomeMatchesScreen(
             DayTabBar(
                 selectedTab = selectedDayTab,
                 onSelectTab = onSelectDayTab,
+                surfaceColor = surfaceColor,
+                surfaceVariantColor = surfaceVariantColor,
+                onSurfaceColor = onSurfaceColor,
+                onSurfaceVariantColor = onSurfaceVariantColor,
                 modifier = Modifier.weight(1f)
             )
-            Surface(
-                color = if (isSearchActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                shape = MaterialTheme.shapes.small
+            IconButton(
+                onClick = { onToggleSearch(!isSearchActive) },
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(BadgePillShape)
+                    .background(if (isSearchActive) primaryColor else surfaceVariantColor)
+                    .testTag("toggle_search_button")
             ) {
-                IconButton(
-                    onClick = { onToggleSearch(!isSearchActive) },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("toggle_search_button")
-                ) {
-                    Icon(
-                        imageVector = if (isSearchActive) Icons.Default.Close else Icons.Default.Search,
-                        contentDescription = if (isSearchActive) "إغلاق" else "بحث",
-                        tint = if (isSearchActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                    )
-                }
+                Icon(
+                    imageVector = if (isSearchActive) Icons.Default.Close else Icons.Default.Search,
+                    contentDescription = if (isSearchActive) "إغلاق" else "بحث",
+                    tint = if (isSearchActive) onPrimaryColor else onSurfaceColor
+                )
             }
         }
 
@@ -173,30 +244,43 @@ fun HomeMatchesScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(bottom = 10.dp)
             ) {
-                items(availableLeagues, key = { it }) { filter ->
+                items(
+                    items = availableLeagues,
+                    key = { it },
+                    contentType = { "league_chip" }
+                ) { filter ->
                     val selected = selectedLeagueFilter == filter
                     val isLiveChip = filter == "مباشر"
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onSelectLeagueFilter(filter) },
-                        shape = MaterialTheme.shapes.small,
-                        border = null,
-                        label = {
-                            Text(
-                                text = if (isLiveChip) "مباشر ($liveCount)" else filter,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                            selectedContainerColor = if (isLiveChip) LivePulseRed else MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = if (isLiveChip) Color.White else MaterialTheme.colorScheme.onPrimary
-                        ),
+                    val chipBg = when {
+                        selected && isLiveChip -> LivePulseRed
+                        selected -> primaryColor
+                        else -> surfaceVariantColor.copy(alpha = 0.7f)
+                    }
+                    val chipText = when {
+                        selected && isLiveChip -> Color.White
+                        selected -> onPrimaryColor
+                        else -> onSurfaceColor
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
+                            .height(48.dp)
+                            .padding(vertical = 4.dp)
+                            .background(chipBg, BadgePillShape)
+                            .clip(BadgePillShape)
+                            .clickable { onSelectLeagueFilter(filter) }
+                            .padding(horizontal = 14.dp)
                             .testTag("filter_chip_$filter")
-                    )
+                    ) {
+                        Text(
+                            text = if (isLiveChip) "مباشر ($liveCount)" else filter,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = chipText,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
         }
@@ -225,7 +309,7 @@ fun HomeMatchesScreen(
                             Icon(
                                 imageVector = Icons.Outlined.SportsSoccer,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = onSurfaceVariantColor,
                                 modifier = Modifier.size(44.dp)
                             )
                             Text(
@@ -235,10 +319,10 @@ fun HomeMatchesScreen(
                             )
                             Button(
                                 onClick = onRefresh,
-                                shape = MaterialTheme.shapes.small,
+                                shape = BadgePillShape,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                    containerColor = primaryColor,
+                                    contentColor = onPrimaryColor
                                 ),
                                 modifier = Modifier.testTag("matches_retry_button")
                             ) {
@@ -250,7 +334,7 @@ fun HomeMatchesScreen(
                     }
                 }
 
-                filteredMatches.isEmpty() -> {
+                flatListRows.isEmpty() -> {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -264,13 +348,13 @@ fun HomeMatchesScreen(
                             Icon(
                                 imageVector = Icons.Outlined.SportsSoccer,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = onSurfaceVariantColor,
                                 modifier = Modifier.size(42.dp)
                             )
                             Text(
                                 text = "لا توجد مباريات",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = onSurfaceVariantColor
                             )
                         }
                     }
@@ -278,22 +362,74 @@ fun HomeMatchesScreen(
 
                 else -> {
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 32.dp),
-                        verticalArrangement = Arrangement.spacedBy(24.dp),
+                        state = listState,
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 32.dp),
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("matches_list")
                     ) {
-                        groupedByLeague.forEach { (leagueName, leagueMatches) ->
-                            item(
-                                key = "league_group_$leagueName",
-                                contentType = "league_group"
-                            ) {
-                                LeagueMatchGroup(
-                                    leagueName = leagueName,
-                                    matches = leagueMatches,
-                                    onMatchClick = onMatchClick
-                                )
+                        items(
+                            items = flatListRows,
+                            key = { it.key },
+                            contentType = { it.contentType }
+                        ) { row ->
+                            when (row) {
+                                is MatchListRow.LeagueHeader -> {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(
+                                                start = 4.dp,
+                                                end = 4.dp,
+                                                top = if (row.isFirstHeader) 4.dp else 24.dp,
+                                                bottom = 10.dp
+                                            ),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = row.leagueName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = onBackgroundColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = row.countText,
+                                            style = TabularNumberStyle,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            color = onSurfaceVariantColor
+                                        )
+                                    }
+                                }
+
+                                is MatchListRow.MatchCardRow -> {
+                                    val shape: Shape = when {
+                                        row.isFirstInGroup && row.isLastInGroup -> CardSingleShape
+                                        row.isFirstInGroup -> CardTopShape
+                                        row.isLastInGroup -> CardBottomShape
+                                        else -> RectangleShape
+                                    }
+                                    MatchRow(
+                                        match = row.match,
+                                        shape = shape,
+                                        showBottomDivider = !row.isLastInGroup,
+                                        context = context,
+                                        crestSizePx = crestSizePx,
+                                        surfaceColor = surfaceColor,
+                                        surfaceVariantColor = surfaceVariantColor,
+                                        primaryColor = primaryColor,
+                                        onPrimaryColor = onPrimaryColor,
+                                        onSurfaceColor = onSurfaceColor,
+                                        onSurfaceVariantColor = onSurfaceVariantColor,
+                                        dividerColor = dividerColor,
+                                        plateColor = plateColor,
+                                        onClick = { onMatchClick(row.match) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -307,102 +443,42 @@ fun HomeMatchesScreen(
 private fun DayTabBar(
     selectedTab: MatchDayTab,
     onSelectTab: (MatchDayTab) -> Unit,
+    surfaceColor: Color,
+    surfaceVariantColor: Color,
+    onSurfaceColor: Color,
+    onSurfaceVariantColor: Color,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = MaterialTheme.shapes.medium,
-        modifier = modifier.height(48.dp)
+    Row(
+        modifier = modifier
+            .height(48.dp)
+            .background(surfaceVariantColor, CardSingleShape)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            MatchDayTab.entries.forEach { tab ->
-                val isSelected = tab == selectedTab
-                val bgColor = if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent
-                val textColor = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-
-                Surface(
-                    color = bgColor,
-                    shape = MaterialTheme.shapes.small,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxSize()
-                        .clip(MaterialTheme.shapes.small)
-                        .clickable { onSelectTab(tab) }
-                        .testTag("day_tab_${tab.name}")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = tab.titleAr,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = textColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LeagueMatchGroup(
-    leagueName: String,
-    matches: List<Match>,
-    onMatchClick: (Match) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = leagueName,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = "${matches.size}",
-                style = TabularNumberStyle,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        // Borderless tonal container separated by whitespace from other league sections
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            shape = MaterialTheme.shapes.medium,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                matches.forEachIndexed { index, match ->
-                    MatchRow(
-                        match = match,
-                        onClick = { onMatchClick(match) }
+        MatchDayTab.entries.forEach { tab ->
+            val isSelected = tab == selectedTab
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize()
+                    .background(
+                        color = if (isSelected) surfaceColor else Color.Transparent,
+                        shape = BadgePillShape
                     )
-                    if (index < matches.lastIndex) {
-                        HorizontalDivider(
-                            thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
-                    }
-                }
+                    .clip(BadgePillShape)
+                    .clickable { onSelectTab(tab) }
+                    .testTag("day_tab_${tab.name}")
+            ) {
+                Text(
+                    text = tab.titleAr,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isSelected) onSurfaceColor else onSurfaceVariantColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -411,6 +487,18 @@ private fun LeagueMatchGroup(
 @Composable
 fun MatchRow(
     match: Match,
+    shape: Shape = CardSingleShape,
+    showBottomDivider: Boolean = false,
+    context: Context = LocalContext.current,
+    crestSizePx: Int = with(LocalDensity.current) { 42.dp.roundToPx() },
+    surfaceColor: Color = MaterialTheme.colorScheme.surface,
+    surfaceVariantColor: Color = MaterialTheme.colorScheme.surfaceVariant,
+    primaryColor: Color = MaterialTheme.colorScheme.primary,
+    onPrimaryColor: Color = MaterialTheme.colorScheme.onPrimary,
+    onSurfaceColor: Color = MaterialTheme.colorScheme.onSurface,
+    onSurfaceVariantColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    dividerColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+    plateColor: Color = surfaceVariantColor.copy(alpha = 0.55f),
     onClick: () -> Unit
 ) {
     val isLive = match.status == MatchStatus.LIVE
@@ -418,8 +506,14 @@ fun MatchRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .background(surfaceColor, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 18.dp)
+            .padding(
+                start = 16.dp,
+                end = 16.dp,
+                top = 18.dp,
+                bottom = if (showBottomDivider) 0.dp else 18.dp
+            )
             .testTag("match_card_${match.id}"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -431,6 +525,10 @@ fun MatchRow(
             TeamBadgeColumn(
                 name = match.homeTeam,
                 logoUrl = match.homeLogo,
+                context = context,
+                crestSizePx = crestSizePx,
+                plateColor = plateColor,
+                textColor = onSurfaceColor,
                 modifier = Modifier.weight(1f)
             )
 
@@ -446,19 +544,23 @@ fun MatchRow(
                         style = TabularNumberStyle,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = onSurfaceColor,
+                        maxLines = 1,
+                        softWrap = false
                     )
                     if (match.status == MatchStatus.COMING_SOON) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.primary,
-                            shape = RoundedCornerShape(8.dp)
+                        Box(
+                            modifier = Modifier
+                                .background(primaryColor, BadgePillShape)
+                                .padding(horizontal = 10.dp, vertical = 3.dp)
                         ) {
                             Text(
                                 text = "قريباً",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                color = onPrimaryColor,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -472,49 +574,56 @@ fun MatchRow(
                             style = TabularNumberStyle,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 23.sp,
-                            color = if (isLive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            color = if (isLive) primaryColor else onSurfaceColor,
+                            maxLines = 1,
+                            softWrap = false
                         )
                         Text(
                             text = "-",
                             style = TabularNumberStyle,
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = onSurfaceVariantColor,
+                            maxLines = 1,
+                            softWrap = false
                         )
                         Text(
                             text = match.awayScore ?: "0",
                             style = TabularNumberStyle,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 23.sp,
-                            color = if (isLive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            color = if (isLive) primaryColor else onSurfaceColor,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
 
-                    Surface(
-                        color = if (isLive) LivePulseRed else MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(8.dp)
+                    Row(
+                        modifier = Modifier
+                            .background(
+                                if (isLive) LivePulseRed else surfaceVariantColor,
+                                BadgePillShape
+                            )
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            if (isLive) {
-                                Icon(
-                                    imageVector = Icons.Default.PlayArrow,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                            }
-                            Text(
-                                text = match.statusLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isLive) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
+                        if (isLive) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(12.dp)
                             )
                         }
+                        Text(
+                            text = match.statusLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isLive) Color.White else onSurfaceVariantColor,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
             }
@@ -523,6 +632,10 @@ fun MatchRow(
             TeamBadgeColumn(
                 name = match.awayTeam,
                 logoUrl = match.awayLogo,
+                context = context,
+                crestSizePx = crestSizePx,
+                plateColor = plateColor,
+                textColor = onSurfaceColor,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -538,9 +651,9 @@ fun MatchRow(
                 ) {
                     match.homeScorers.forEach { s ->
                         Text(
-                            text = "${s.playerName} ${s.minute}",
+                            text = s.displayText,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = onSurfaceVariantColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -553,9 +666,9 @@ fun MatchRow(
                 ) {
                     match.awayScorers.forEach { s ->
                         Text(
-                            text = "${s.playerName} ${s.minute}",
+                            text = s.displayText,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = onSurfaceVariantColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -564,20 +677,23 @@ fun MatchRow(
             }
         }
 
-        val metaLine = remember(match.channel, match.commentator) {
-            listOf(match.channel, match.commentator)
-                .filter { it.isNotBlank() }
-                .joinToString(" · ")
-        }
-        if (metaLine.isNotBlank()) {
+        if (match.metaLine.isNotBlank()) {
             Text(
-                text = metaLine,
+                text = match.metaLine,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = onSurfaceVariantColor,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        if (showBottomDivider) {
+            Spacer(Modifier.height(6.dp))
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = dividerColor
             )
         }
     }
@@ -587,6 +703,10 @@ fun MatchRow(
 private fun TeamBadgeColumn(
     name: String,
     logoUrl: String,
+    context: Context,
+    crestSizePx: Int,
+    plateColor: Color,
+    textColor: Color,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -597,13 +717,16 @@ private fun TeamBadgeColumn(
         TeamCrest(
             url = logoUrl,
             contentDescription = name,
-            size = 42.dp
+            size = 42.dp,
+            context = context,
+            sizePx = crestSizePx,
+            plateColor = plateColor
         )
         Text(
             text = name,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = textColor,
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis

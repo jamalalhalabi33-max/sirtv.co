@@ -18,7 +18,8 @@ enum class MatchStatus {
 @Immutable
 data class GoalScorer(
     val playerName: String,
-    val minute: String
+    val minute: String,
+    val displayText: String = if (minute.isBlank()) playerName else "$playerName $minute"
 )
 
 @Immutable
@@ -40,7 +41,8 @@ data class Match(
     val channel: String,
     val commentator: String,
     val league: String,
-    val watchUrl: String
+    val watchUrl: String,
+    val metaLine: String = listOf(channel, commentator).filter { it.isNotBlank() }.joinToString(" · ")
 )
 
 @Immutable
@@ -80,7 +82,8 @@ data class StandingRow(
     val goalDiff: String,
     val points: Int,
     val zoneColorHex: String?,
-    val groupName: String? = null
+    val groupName: String? = null,
+    val zoneColorArgb: Int? = null
 )
 
 @Immutable
@@ -92,7 +95,8 @@ data class NewsArticle(
     val imageUrl: String,
     val dateDisplay: String,
     val link: String,
-    val categoryName: String
+    val categoryName: String,
+    val metaLine: String = listOf(categoryName, dateDisplay).filter { it.isNotBlank() }.joinToString(" · ")
 )
 
 @Immutable

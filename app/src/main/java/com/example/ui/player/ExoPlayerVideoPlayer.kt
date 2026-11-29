@@ -21,23 +21,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.SignalWifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -99,8 +94,6 @@ fun ExoPlayerVideoPlayer(
     }
 
     var candidateIndex by remember(server) { mutableIntStateOf(0) }
-    var isWaitingForFirstFrame by remember(server) { mutableStateOf(true) }
-    var isRebuffering by remember(server) { mutableStateOf(false) }
     var isPlayingNow by remember(server) { mutableStateOf(false) }
     var playbackFailedAll by remember(server) { mutableStateOf(false) }
     var isMuted by remember { mutableStateOf(false) }
@@ -119,12 +112,13 @@ fun ExoPlayerVideoPlayer(
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 6_000,
-                /* maxBufferMs = */ 25_000,
-                /* bufferForPlaybackMs = */ 1_200,
-                /* bufferForPlaybackAfterRebufferMs = */ 2_500
+                /* minBufferMs = */ 4_000,
+                /* maxBufferMs = */ 15_000,
+                /* bufferForPlaybackMs = */ 800,
+                /* bufferForPlaybackAfterRebufferMs = */ 1_500
             )
-            .setPrioritizeTimeOverSizeThresholds(true)
+            .setTargetBufferBytes(8 * 1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(false)
             .build()
 
         val audioAttributes = AudioAttributes.Builder()
@@ -145,36 +139,10 @@ fun ExoPlayerVideoPlayer(
 
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
-            override fun onRenderedFirstFrame() {
-                isWaitingForFirstFrame = false
-                isRebuffering = false
-                playbackFailedAll = false
-            }
-
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 isPlayingNow = isPlaying
                 if (isPlaying) {
-                    isWaitingForFirstFrame = false
-                    isRebuffering = false
                     playbackFailedAll = false
-                }
-            }
-
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                when (playbackState) {
-                    Player.STATE_READY -> {
-                        isWaitingForFirstFrame = false
-                        isRebuffering = false
-                        playbackFailedAll = false
-                    }
-                    Player.STATE_BUFFERING -> {
-                        if (!exoPlayer.isPlaying) {
-                            isRebuffering = true
-                        }
-                    }
-                    Player.STATE_ENDED, Player.STATE_IDLE -> {
-                        isRebuffering = false
-                    }
                 }
             }
 
@@ -182,8 +150,6 @@ fun ExoPlayerVideoPlayer(
                 if (candidateIndex + 1 < allCandidates.size) {
                     candidateIndex += 1
                 } else {
-                    isWaitingForFirstFrame = false
-                    isRebuffering = false
                     isPlayingNow = false
                     playbackFailedAll = true
                 }
@@ -217,10 +183,10 @@ fun ExoPlayerVideoPlayer(
         }
     }
 
-    // Auto-hide controls after 2.8 seconds of playback
+    // Auto-hide controls after 2.6 seconds of playback
     LaunchedEffect(controlsVisible, isPlayingNow, isFullscreen) {
         if (controlsVisible && isPlayingNow) {
-            delay(2_800L)
+            delay(2_600L)
             controlsVisible = false
         }
     }
@@ -228,8 +194,6 @@ fun ExoPlayerVideoPlayer(
     // Load active candidate stream into ExoPlayer via OkHttpDataSource
     LaunchedEffect(activeUrl, server) {
         if (activeUrl != null && server != null) {
-            isWaitingForFirstFrame = true
-            isRebuffering = false
             isPlayingNow = false
             playbackFailedAll = false
 
@@ -242,7 +206,7 @@ fun ExoPlayerVideoPlayer(
                 .setUserAgent(SirTvNetworkClient.DEFAULT_USER_AGENT)
                 .setDefaultRequestProperties(headers)
 
-            val mediaItemBuilder = MediaItem.Builder()
+            val mediaItem = MediaItem.Builder()
                 .setUri(activeUrl)
                 .apply {
                     if (server.isHls) {
@@ -256,8 +220,7 @@ fun ExoPlayerVideoPlayer(
                         )
                     }
                 }
-
-            val mediaItem = mediaItemBuilder.build()
+                .build()
 
             val mediaSource = if (server.isHls) {
                 HlsMediaSource.Factory(dataSourceFactory)
@@ -284,13 +247,6 @@ fun ExoPlayerVideoPlayer(
             .background(Color.Black)
     }
 
-    val showLoading = isResolving || (
-        !playbackFailedAll &&
-            activeUrl != null &&
-            !isPlayingNow &&
-            (isWaitingForFirstFrame || isRebuffering)
-        )
-
     val tapSource = remember { MutableInteractionSource() }
 
     Box(
@@ -309,6 +265,7 @@ fun ExoPlayerVideoPlayer(
                     PlayerView(ctx).apply {
                         player = exoPlayer
                         useController = false
+                        setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                         keepScreenOn = true
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                         layoutParams = FrameLayout.LayoutParams(
@@ -331,135 +288,76 @@ fun ExoPlayerVideoPlayer(
         // Compose tap-to-reveal overlay: completely hidden (zero UI) during fullscreen and idle playback
         AnimatedVisibility(
             visible = controlsVisible && activeUrl != null && !playbackFailedAll,
-            enter = fadeIn(animationSpec = tween(180)),
-            exit = fadeOut(animationSpec = tween(180)),
+            enter = fadeIn(animationSpec = tween(160)),
+            exit = fadeOut(animationSpec = tween(160)),
             modifier = Modifier.fillMaxSize()
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.28f))
-            ) {
-                // Center Play / Pause
-                Surface(
-                    color = Color.Black.copy(alpha = 0.55f),
-                    shape = CircleShape,
-                    modifier = Modifier.align(Alignment.Center)
-                ) {
-                    IconButton(
-                        onClick = {
-                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                        },
-                        modifier = Modifier
-                            .size(56.dp)
-                            .testTag("player_play_pause_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isPlayingNow) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (isPlayingNow) "إيقاف مؤقت" else "تشغيل",
-                            tint = Color.White,
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
-                }
-
-                // Bottom-end minimalist glass control strip (48dp touch targets)
-                Surface(
-                    color = Color.Black.copy(alpha = 0.6f),
-                    shape = MaterialTheme.shapes.small,
+            Box(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(12.dp)
+                        .background(Color.Black.copy(alpha = 0.6f), MaterialTheme.shapes.small)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    IconButton(
+                        onClick = {
+                            isMuted = !isMuted
+                            exoPlayer.volume = if (isMuted) 0f else 1f
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("player_mute_button")
                     ) {
+                        Icon(
+                            imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = if (isMuted) "تشغيل الصوت" else "كتم الصوت",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    if (!isFullscreen) {
                         IconButton(
                             onClick = {
-                                isMuted = !isMuted
-                                exoPlayer.volume = if (isMuted) 0f else 1f
+                                candidateIndex = 0
+                                onRetry()
                             },
                             modifier = Modifier
                                 .size(48.dp)
-                                .testTag("player_mute_button")
+                                .testTag("player_refresh_button")
                         ) {
                             Icon(
-                                imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                                contentDescription = if (isMuted) "تشغيل الصوت" else "كتم الصوت",
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "تحديث",
                                 tint = Color.White,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
-
-                        if (!isFullscreen) {
-                            IconButton(
-                                onClick = {
-                                    candidateIndex = 0
-                                    onRetry()
-                                },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("player_refresh_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = "تحديث",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-
-                        IconButton(
-                            onClick = {
-                                controlsVisible = false
-                                onToggleFullscreen()
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("player_fullscreen_button")
-                        ) {
-                            Icon(
-                                imageVector = if (isFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                                contentDescription = if (isFullscreen) "إنهاء ملء الشاشة" else "ملء الشاشة",
-                                tint = Color.White,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
                     }
-                }
-            }
-        }
 
-        // Minimal loading indicator only while resolving or waiting for first frame
-        if (showLoading) {
-            Surface(
-                color = Color.Black.copy(alpha = 0.62f),
-                shape = MaterialTheme.shapes.medium
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
-                ) {
-                    CircularProgressIndicator(
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(28.dp),
-                        strokeWidth = 3.dp
-                    )
-                    if (isResolving) {
-                        Text(
-                            text = "جاري الاتصال...",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White
+                    IconButton(
+                        onClick = {
+                            controlsVisible = false
+                            onToggleFullscreen()
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("player_fullscreen_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                            contentDescription = if (isFullscreen) "إنهاء ملء الشاشة" else "ملء الشاشة",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                 }
             }
         }
 
-        // Error state
+        // Error state only when resolution fails or all stream fallbacks fail
         if (!isResolving && (server == null || playbackFailedAll)) {
             Column(
                 modifier = Modifier

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,7 +20,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -34,16 +37,21 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import com.example.data.PageSection
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -60,6 +68,10 @@ import com.example.data.NewsArticle
 import com.example.data.SirTvHtmlParser
 import com.example.ui.components.NewsSkeletonList
 
+private val HeroShape = RoundedCornerShape(16.dp)
+private val CompactCardShape = RoundedCornerShape(12.dp)
+private val ThumbShape = RoundedCornerShape(8.dp)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewsScreen(
@@ -70,6 +82,23 @@ fun NewsScreen(
     onArticleClick: (NewsArticle) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val thumbPx = remember(density) { with(density) { 92.dp.roundToPx() } }
+    val heroWidthPx = remember(density) { with(density) { 420.dp.roundToPx() } }
+    val heroHeightPx = remember(density) { with(density) { 210.dp.roundToPx() } }
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val listState = rememberLazyListState()
+
+    val heroArticle = articles.firstOrNull()
+    val secondaryArticles = remember(articles) {
+        if (articles.size > 1) articles.drop(1) else emptyList()
+    }
+
     PullToRefreshBox(
         isRefreshing = isLoading && articles.isNotEmpty(),
         onRefresh = onRefresh,
@@ -94,20 +123,20 @@ fun NewsScreen(
                         Icon(
                             Icons.Default.Article,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = onSurfaceVariantColor,
                             modifier = Modifier.size(44.dp)
                         )
                         Text(
                             text = errorMessage,
                             style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = onSurfaceVariantColor,
                             textAlign = TextAlign.Center
                         )
                         Button(
                             onClick = onRefresh,
-                            shape = MaterialTheme.shapes.small,
+                            shape = ThumbShape,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
+                                containerColor = primaryColor,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
                             ),
                             modifier = Modifier.heightIn(min = 48.dp)
@@ -126,6 +155,7 @@ fun NewsScreen(
                     contentAlignment = Alignment.TopCenter
                 ) {
                     LazyColumn(
+                        state = listState,
                         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                         modifier = Modifier
@@ -133,21 +163,35 @@ fun NewsScreen(
                             .widthIn(max = 720.dp)
                             .testTag("news_list")
                     ) {
-                        if (articles.isNotEmpty()) {
-                            item(key = "hero_${articles.first().id}", contentType = "news_hero") {
+                        if (heroArticle != null) {
+                            item(key = "hero_${heroArticle.id}", contentType = "news_hero") {
                                 FeaturedNewsCard(
-                                    article = articles.first(),
-                                    onClick = { onArticleClick(articles.first()) }
+                                    article = heroArticle,
+                                    context = context,
+                                    heroWidthPx = heroWidthPx,
+                                    heroHeightPx = heroHeightPx,
+                                    surfaceColor = surfaceColor,
+                                    surfaceVariantColor = surfaceVariantColor,
+                                    primaryColor = primaryColor,
+                                    onSurfaceColor = onSurfaceColor,
+                                    onClick = { onArticleClick(heroArticle) }
                                 )
                             }
                         }
                         items(
-                            items = articles.drop(1),
+                            items = secondaryArticles,
                             key = { it.id },
                             contentType = { "news_item" }
                         ) { article ->
                             CompactNewsCard(
                                 article = article,
+                                context = context,
+                                thumbPx = thumbPx,
+                                surfaceColor = surfaceColor,
+                                surfaceVariantColor = surfaceVariantColor,
+                                primaryColor = primaryColor,
+                                onSurfaceColor = onSurfaceColor,
+                                onSurfaceVariantColor = onSurfaceVariantColor,
                                 onClick = { onArticleClick(article) }
                             )
                         }
@@ -159,130 +203,137 @@ fun NewsScreen(
 }
 
 @Composable
-private fun FeaturedNewsCard(article: NewsArticle, onClick: () -> Unit) {
-    val context = LocalContext.current
-    val request = remember(article.imageUrl) {
+private fun FeaturedNewsCard(
+    article: NewsArticle,
+    context: Context,
+    heroWidthPx: Int,
+    heroHeightPx: Int,
+    surfaceColor: Color,
+    surfaceVariantColor: Color,
+    primaryColor: Color,
+    onSurfaceColor: Color,
+    onClick: () -> Unit
+) {
+    val request = remember(article.imageUrl, heroWidthPx, heroHeightPx) {
         ImageRequest.Builder(context)
             .data(article.imageUrl)
+            .size(heroWidthPx, heroHeightPx)
+            .precision(Precision.INEXACT)
+            .allowRgb565(true)
             .crossfade(false)
             .build()
     }
 
-    Surface(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
+            .clip(HeroShape)
+            .background(surfaceColor)
             .clickable(onClick = onClick)
-            .testTag("news_hero_${article.id}"),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface
+            .testTag("news_hero_${article.id}")
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            if (article.imageUrl.isNotBlank()) {
-                AsyncImage(
-                    model = request,
-                    contentDescription = article.title,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(210.dp)
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentScale = ContentScale.Crop
-                )
-            }
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = listOf(article.categoryName, article.dateDisplay)
-                        .filter { it.isNotBlank() }
-                        .joinToString(" · "),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = article.title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
+        if (article.imageUrl.isNotBlank()) {
+            AsyncImage(
+                model = request,
+                contentDescription = article.title,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(210.dp)
+                    .background(surfaceVariantColor),
+                contentScale = ContentScale.Crop
+            )
+        }
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = article.metaLine,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = primaryColor
+            )
+            Text(
+                text = article.title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                color = onSurfaceColor
+            )
         }
     }
 }
 
 @Composable
-private fun CompactNewsCard(article: NewsArticle, onClick: () -> Unit) {
-    val context = LocalContext.current
-    val thumbPx = with(LocalDensity.current) { 92.dp.roundToPx() }
+private fun CompactNewsCard(
+    article: NewsArticle,
+    context: Context,
+    thumbPx: Int,
+    surfaceColor: Color,
+    surfaceVariantColor: Color,
+    primaryColor: Color,
+    onSurfaceColor: Color,
+    onSurfaceVariantColor: Color,
+    onClick: () -> Unit
+) {
     val request = remember(article.imageUrl, thumbPx) {
         ImageRequest.Builder(context)
             .data(article.imageUrl)
             .size(thumbPx)
             .precision(Precision.INEXACT)
+            .allowRgb565(true)
             .crossfade(false)
             .build()
     }
 
-    Surface(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
+            .background(surfaceColor, CompactCardShape)
             .clickable(onClick = onClick)
+            .padding(14.dp)
             .testTag("news_item_${article.id}"),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
+        AsyncImage(
+            model = request,
+            contentDescription = article.title,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .size(92.dp)
+                .clip(ThumbShape)
+                .background(surfaceVariantColor),
+            contentScale = ContentScale.Crop
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            AsyncImage(
-                model = request,
-                contentDescription = article.title,
-                modifier = Modifier
-                    .size(92.dp)
-                    .clip(MaterialTheme.shapes.small)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentScale = ContentScale.Crop
+            Text(
+                text = article.metaLine,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = primaryColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
+            Text(
+                text = article.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                color = onSurfaceColor
+            )
+            if (article.excerpt.isNotBlank()) {
                 Text(
-                    text = listOf(article.categoryName, article.dateDisplay)
-                        .filter { it.isNotBlank() }
-                        .joinToString(" · "),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
+                    text = article.excerpt,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = onSurfaceVariantColor,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = article.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                if (article.excerpt.isNotBlank()) {
-                    Text(
-                        text = article.excerpt,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
         }
     }
@@ -296,8 +347,18 @@ fun NewsDetailScreen(
 ) {
     BackHandler { onBack() }
 
-    val sections = remember(article.contentHtml) {
-        SirTvHtmlParser.parseHtmlArticleParagraphs(article.contentHtml)
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val detailHeroWidthPx = remember(density) { with(density) { 460.dp.roundToPx() } }
+    val detailHeroHeightPx = remember(density) { with(density) { 230.dp.roundToPx() } }
+
+    val sections by produceState<List<PageSection>>(
+        initialValue = emptyList(),
+        key1 = article.contentHtml
+    ) {
+        value = withContext(Dispatchers.Default) {
+            SirTvHtmlParser.parseHtmlArticleParagraphs(article.contentHtml)
+        }
     }
 
     Scaffold(
@@ -347,8 +408,17 @@ fun NewsDetailScreen(
                     .widthIn(max = 640.dp)
             ) {
                 if (article.imageUrl.isNotBlank()) {
+                    val heroReq = remember(article.imageUrl, detailHeroWidthPx, detailHeroHeightPx) {
+                        ImageRequest.Builder(context)
+                            .data(article.imageUrl)
+                            .size(detailHeroWidthPx, detailHeroHeightPx)
+                            .precision(Precision.INEXACT)
+                            .allowRgb565(true)
+                            .crossfade(false)
+                            .build()
+                    }
                     AsyncImage(
-                        model = article.imageUrl,
+                        model = heroReq,
                         contentDescription = article.title,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -366,16 +436,19 @@ fun NewsDetailScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                            shape = MaterialTheme.shapes.small
+                        Box(
+                            modifier = Modifier
+                                .background(
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                    ThumbShape
+                                )
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             Text(
                                 text = article.categoryName,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                         if (article.dateDisplay.isNotBlank()) {

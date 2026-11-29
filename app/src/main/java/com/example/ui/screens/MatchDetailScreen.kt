@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.app.Activity
+import android.content.Context
 import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -42,7 +44,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SecondaryTabRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -59,7 +60,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -82,6 +86,13 @@ import com.example.ui.theme.LivePulseRed
 import com.example.ui.theme.TabularNumberStyle
 import com.example.ui.viewmodel.MatchDetailUiState
 
+private val DetailCardShape = RoundedCornerShape(12.dp)
+private val DetailTopShape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
+private val DetailBottomShape = RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp)
+private val SmallPillShape = RoundedCornerShape(8.dp)
+private val RatingPillShape = RoundedCornerShape(6.dp)
+private val CardBadgeShape = RoundedCornerShape(2.dp)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MatchDetailScreen(
@@ -94,7 +105,19 @@ fun MatchDetailScreen(
     val match = detailState.match ?: return
     val game = detailState.gameDetails
     val context = LocalContext.current
+    val density = LocalDensity.current
     val activity = context as? Activity
+    val scoreboardCrestPx = remember(density) { with(density) { 48.dp.roundToPx() } }
+
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+    val plateColor = surfaceVariantColor.copy(alpha = 0.55f)
+    val listState = rememberLazyListState()
 
     var isFullscreen by remember { mutableStateOf(false) }
     var selectedCenterTab by remember { mutableIntStateOf(0) }
@@ -148,7 +171,9 @@ fun MatchDetailScreen(
                     navigationIcon = {
                         IconButton(
                             onClick = onBack,
-                            modifier = Modifier.testTag("match_back_button")
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("match_back_button")
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -159,14 +184,16 @@ fun MatchDetailScreen(
                     actions = {
                         IconButton(
                             onClick = onRefreshStream,
-                            modifier = Modifier.testTag("match_refresh_action")
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("match_refresh_action")
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = "تحديث")
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        titleContentColor = MaterialTheme.colorScheme.onSurface
+                        containerColor = surfaceColor,
+                        titleContentColor = onSurfaceColor
                     )
                 )
             }
@@ -190,23 +217,28 @@ fun MatchDetailScreen(
 
             if (!isFullscreen) {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
                     contentPadding = PaddingValues(bottom = 32.dp)
                 ) {
                     if (detailState.servers.isNotEmpty()) {
-                        item(key = "servers") {
+                        item(key = "servers", contentType = "servers_row") {
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                itemsIndexed(detailState.servers) { index, srv ->
+                                itemsIndexed(
+                                    items = detailState.servers,
+                                    key = { idx, srv -> "${idx}_${srv.name}" },
+                                    contentType = { _, _ -> "server_chip" }
+                                ) { index, srv ->
                                     val selected = index == detailState.selectedServerIndex
                                     FilterChip(
                                         selected = selected,
                                         onClick = { onSelectServer(index) },
-                                        shape = MaterialTheme.shapes.small,
+                                        shape = SmallPillShape,
                                         border = null,
                                         label = {
                                             Text(
@@ -215,9 +247,9 @@ fun MatchDetailScreen(
                                             )
                                         },
                                         colors = FilterChipDefaults.filterChipColors(
-                                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                            containerColor = surfaceVariantColor,
+                                            selectedContainerColor = primaryColor,
+                                            selectedLabelColor = onPrimaryColor
                                         ),
                                         modifier = Modifier
                                             .minimumInteractiveComponentSize()
@@ -228,21 +260,34 @@ fun MatchDetailScreen(
                         }
                     }
 
-                    item(key = "scoreboard") {
-                        LiveScoreboardCard(match = match, game = game)
+                    item(key = "scoreboard", contentType = "scoreboard") {
+                        LiveScoreboardCard(
+                            match = match,
+                            game = game,
+                            context = context,
+                            crestSizePx = scoreboardCrestPx,
+                            surfaceColor = surfaceColor,
+                            surfaceVariantColor = surfaceVariantColor,
+                            primaryColor = primaryColor,
+                            onSurfaceColor = onSurfaceColor,
+                            onSurfaceVariantColor = onSurfaceVariantColor,
+                            plateColor = plateColor
+                        )
                     }
 
-                    item(key = "center_tabs") {
-                        val tabs = listOf(
-                            "الأحداث" to Icons.Default.Timeline,
-                            "الإحصائيات" to Icons.Default.BarChart,
-                            "التشكيلة" to Icons.Default.Groups
-                        )
+                    item(key = "center_tabs", contentType = "center_tabs") {
+                        val tabs = remember {
+                            listOf(
+                                "الأحداث" to Icons.Default.Timeline,
+                                "الإحصائيات" to Icons.Default.BarChart,
+                                "التشكيلة" to Icons.Default.Groups
+                            )
+                        }
                         SecondaryTabRow(
                             selectedTabIndex = selectedCenterTab,
                             containerColor = MaterialTheme.colorScheme.background,
-                            contentColor = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(top = 8.dp)
+                            contentColor = primaryColor,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 12.dp)
                         ) {
                             tabs.forEachIndexed { idx, (label, icon) ->
                                 Tab(
@@ -257,7 +302,7 @@ fun MatchDetailScreen(
                     }
 
                     if (detailState.isLoadingDetails && game == null) {
-                        item(key = "details_skeleton") {
+                        item(key = "details_skeleton", contentType = "skeleton") {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -278,31 +323,36 @@ fun MatchDetailScreen(
                             0 -> {
                                 val events = game?.events.orEmpty()
                                 if (events.isEmpty()) {
-                                    item(key = "empty_events") { EmptyMatchCenterInfo("لا توجد أحداث") }
+                                    item(key = "empty_events", contentType = "empty_info") {
+                                        EmptyMatchCenterInfo("لا توجد أحداث", onSurfaceVariantColor)
+                                    }
                                 } else {
-                                    item(key = "events_group") {
-                                        Surface(
-                                            color = MaterialTheme.colorScheme.surface,
-                                            shape = MaterialTheme.shapes.medium,
+                                    itemsIndexed(
+                                        items = events,
+                                        key = { idx, ev -> "ev_${idx}_${ev.minuteDisplay}_${ev.playerName}" },
+                                        contentType = { _, _ -> "event_row" }
+                                    ) { index, ev ->
+                                        val rowShape = rowGroupShape(index, events.lastIndex)
+                                        Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 20.dp, vertical = 16.dp)
+                                                .padding(horizontal = 20.dp)
+                                                .background(surfaceColor, rowShape)
                                         ) {
-                                            Column {
-                                                events.forEachIndexed { index, ev ->
-                                                    MatchEventRow(
-                                                        event = ev,
-                                                        homeName = match.homeTeam,
-                                                        awayName = match.awayTeam
-                                                    )
-                                                    if (index < events.lastIndex) {
-                                                        HorizontalDivider(
-                                                            thickness = 0.5.dp,
-                                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                                                            modifier = Modifier.padding(horizontal = 16.dp)
-                                                        )
-                                                    }
-                                                }
+                                            MatchEventRow(
+                                                event = ev,
+                                                homeName = match.homeTeam,
+                                                awayName = match.awayTeam,
+                                                primaryColor = primaryColor,
+                                                onSurfaceColor = onSurfaceColor,
+                                                onSurfaceVariantColor = onSurfaceVariantColor
+                                            )
+                                            if (index < events.lastIndex) {
+                                                HorizontalDivider(
+                                                    thickness = 0.5.dp,
+                                                    color = dividerColor,
+                                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                                )
                                             }
                                         }
                                     }
@@ -312,27 +362,34 @@ fun MatchDetailScreen(
                             1 -> {
                                 val stats = game?.stats.orEmpty()
                                 if (stats.isEmpty()) {
-                                    item(key = "empty_stats") { EmptyMatchCenterInfo("لا توجد إحصائيات") }
+                                    item(key = "empty_stats", contentType = "empty_info") {
+                                        EmptyMatchCenterInfo("لا توجد إحصائيات", onSurfaceVariantColor)
+                                    }
                                 } else {
-                                    item(key = "stats_group") {
-                                        Surface(
-                                            color = MaterialTheme.colorScheme.surface,
-                                            shape = MaterialTheme.shapes.medium,
+                                    itemsIndexed(
+                                        items = stats,
+                                        key = { idx, st -> "st_${idx}_${st.name}" },
+                                        contentType = { _, _ -> "stat_row" }
+                                    ) { index, stat ->
+                                        val rowShape = rowGroupShape(index, stats.lastIndex)
+                                        Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 20.dp, vertical = 16.dp)
+                                                .padding(horizontal = 20.dp)
+                                                .background(surfaceColor, rowShape)
                                         ) {
-                                            Column {
-                                                stats.forEachIndexed { index, stat ->
-                                                    MatchStatRow(stat = stat)
-                                                    if (index < stats.lastIndex) {
-                                                        HorizontalDivider(
-                                                            thickness = 0.5.dp,
-                                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                                                            modifier = Modifier.padding(horizontal = 16.dp)
-                                                        )
-                                                    }
-                                                }
+                                            MatchStatRow(
+                                                stat = stat,
+                                                primaryColor = primaryColor,
+                                                onSurfaceColor = onSurfaceColor,
+                                                onSurfaceVariantColor = onSurfaceVariantColor
+                                            )
+                                            if (index < stats.lastIndex) {
+                                                HorizontalDivider(
+                                                    thickness = 0.5.dp,
+                                                    color = dividerColor,
+                                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                                )
                                             }
                                         }
                                     }
@@ -341,10 +398,45 @@ fun MatchDetailScreen(
 
                             2 -> {
                                 if (game == null || (game.homeLineup.isEmpty() && game.awayLineup.isEmpty())) {
-                                    item(key = "empty_lineups") { EmptyMatchCenterInfo("التشكيلة غير متاحة") }
+                                    item(key = "empty_lineups", contentType = "empty_info") {
+                                        EmptyMatchCenterInfo("التشكيلة غير متاحة", onSurfaceVariantColor)
+                                    }
                                 } else {
-                                    item(key = "lineups_section") {
-                                        LineupsComparisonSection(game = game)
+                                    if (game.homeLineup.isNotEmpty()) {
+                                        item(key = "home_lineup", contentType = "lineup_card") {
+                                            Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
+                                                TeamLineupCard(
+                                                    teamName = game.homeName,
+                                                    formation = game.homeFormation,
+                                                    players = game.homeLineup,
+                                                    isHome = true,
+                                                    surfaceColor = surfaceColor,
+                                                    surfaceVariantColor = surfaceVariantColor,
+                                                    primaryColor = primaryColor,
+                                                    onSurfaceColor = onSurfaceColor,
+                                                    onSurfaceVariantColor = onSurfaceVariantColor,
+                                                    dividerColor = dividerColor
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (game.awayLineup.isNotEmpty()) {
+                                        item(key = "away_lineup", contentType = "lineup_card") {
+                                            Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
+                                                TeamLineupCard(
+                                                    teamName = game.awayName,
+                                                    formation = game.awayFormation,
+                                                    players = game.awayLineup,
+                                                    isHome = false,
+                                                    surfaceColor = surfaceColor,
+                                                    surfaceVariantColor = surfaceVariantColor,
+                                                    primaryColor = primaryColor,
+                                                    onSurfaceColor = onSurfaceColor,
+                                                    onSurfaceVariantColor = onSurfaceVariantColor,
+                                                    dividerColor = dividerColor
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -356,153 +448,185 @@ fun MatchDetailScreen(
     }
 }
 
+private fun rowGroupShape(index: Int, lastIndex: Int): Shape = when {
+    lastIndex <= 0 -> DetailCardShape
+    index == 0 -> DetailTopShape
+    index == lastIndex -> DetailBottomShape
+    else -> RectangleShape
+}
+
 @Composable
-private fun LiveScoreboardCard(match: Match, game: LiveGameDetails?) {
+private fun LiveScoreboardCard(
+    match: Match,
+    game: LiveGameDetails?,
+    context: Context,
+    crestSizePx: Int,
+    surfaceColor: Color,
+    surfaceVariantColor: Color,
+    primaryColor: Color,
+    onSurfaceColor: Color,
+    onSurfaceVariantColor: Color,
+    plateColor: Color
+) {
     val homeScore = game?.homeScore?.toString() ?: match.homeScore
     val awayScore = game?.awayScore?.toString() ?: match.awayScore
     val timeOrStatus = game?.gameTimeDisplay?.ifBlank { game.statusText } ?: match.statusLabel
     val isLive = match.status == MatchStatus.LIVE
+    val venueName = game?.venueName
 
-    Surface(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .background(surfaceColor, DetailCardShape)
+            .padding(horizontal = 16.dp, vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            // Home team on RIGHT (leading in RTL)
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Home team on RIGHT (leading in RTL)
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    TeamCrest(
-                        url = match.homeLogo,
-                        contentDescription = match.homeTeam,
-                        size = 48.dp
-                    )
-                    Text(
-                        text = game?.homeName?.ifBlank { match.homeTeam } ?: match.homeTeam,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
-                    )
-                }
+                TeamCrest(
+                    url = match.homeLogo,
+                    contentDescription = match.homeTeam,
+                    size = 48.dp,
+                    context = context,
+                    sizePx = crestSizePx,
+                    plateColor = plateColor
+                )
+                Text(
+                    text = game?.homeName?.ifBlank { match.homeTeam } ?: match.homeTeam,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    color = onSurfaceColor
+                )
+            }
 
-                // Native RTL score row: homeScore on RIGHT (facing homeTeam), awayScore on LEFT (facing awayTeam)
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.width(104.dp)
-                ) {
-                    if (homeScore != null && awayScore != null) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = homeScore,
-                                style = TabularNumberStyle,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 28.sp,
-                                color = if (isLive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "-",
-                                style = TabularNumberStyle,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 20.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = awayScore,
-                                style = TabularNumberStyle,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 28.sp,
-                                color = if (isLive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    } else {
+            // Native RTL score row: homeScore on RIGHT (facing homeTeam), awayScore on LEFT (facing awayTeam)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.width(104.dp)
+            ) {
+                if (homeScore != null && awayScore != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Text(
-                            text = match.localTimeDisplay,
+                            text = homeScore,
+                            style = TabularNumberStyle,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 28.sp,
+                            color = if (isLive) primaryColor else onSurfaceColor
+                        )
+                        Text(
+                            text = "-",
                             style = TabularNumberStyle,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp
+                            fontSize = 20.sp,
+                            color = onSurfaceVariantColor
+                        )
+                        Text(
+                            text = awayScore,
+                            style = TabularNumberStyle,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 28.sp,
+                            color = if (isLive) primaryColor else onSurfaceColor
                         )
                     }
-
-                    if (isLive || match.status == MatchStatus.FINISHED || match.status == MatchStatus.COMING_SOON) {
-                        Surface(
-                            color = if (isLive) LivePulseRed else MaterialTheme.colorScheme.surfaceVariant,
-                            shape = MaterialTheme.shapes.small
-                        ) {
-                            Text(
-                                text = timeOrStatus,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isLive) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
+                } else {
+                    Text(
+                        text = match.localTimeDisplay,
+                        style = TabularNumberStyle,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                        color = onSurfaceColor
+                    )
                 }
 
-                // Away team on LEFT (trailing in RTL)
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    TeamCrest(
-                        url = match.awayLogo,
-                        contentDescription = match.awayTeam,
-                        size = 48.dp
-                    )
-                    Text(
-                        text = game?.awayName?.ifBlank { match.awayTeam } ?: match.awayTeam,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
-                    )
+                if (isLive || match.status == MatchStatus.FINISHED || match.status == MatchStatus.COMING_SOON) {
+                    Box(
+                        modifier = Modifier
+                            .background(
+                                if (isLive) LivePulseRed else surfaceVariantColor,
+                                SmallPillShape
+                            )
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = timeOrStatus,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isLive) Color.White else onSurfaceVariantColor
+                        )
+                    }
                 }
             }
 
-            if (!game?.venueName.isNullOrBlank()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Stadium,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = game!!.venueName!!,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+            // Away team on LEFT (trailing in RTL)
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TeamCrest(
+                    url = match.awayLogo,
+                    contentDescription = match.awayTeam,
+                    size = 48.dp,
+                    context = context,
+                    sizePx = crestSizePx,
+                    plateColor = plateColor
+                )
+                Text(
+                    text = game?.awayName?.ifBlank { match.awayTeam } ?: match.awayTeam,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    color = onSurfaceColor
+                )
+            }
+        }
+
+        if (!venueName.isNullOrBlank()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Stadium,
+                    contentDescription = null,
+                    tint = primaryColor,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = venueName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = onSurfaceVariantColor
+                )
             }
         }
     }
 }
 
 @Composable
-private fun MatchEventRow(event: MatchEventItem, homeName: String, awayName: String) {
+private fun MatchEventRow(
+    event: MatchEventItem,
+    homeName: String,
+    awayName: String,
+    primaryColor: Color,
+    onSurfaceColor: Color,
+    onSurfaceVariantColor: Color
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -510,27 +634,32 @@ private fun MatchEventRow(event: MatchEventItem, homeName: String, awayName: Str
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Surface(
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-            shape = MaterialTheme.shapes.small
+        Box(
+            modifier = Modifier
+                .background(primaryColor.copy(alpha = 0.14f), SmallPillShape)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
         ) {
             Text(
                 text = event.minuteDisplay.ifBlank { "-" },
                 style = TabularNumberStyle,
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                color = primaryColor
             )
         }
 
-        EventTypeBadge(typeName = event.typeName)
+        EventTypeBadge(
+            typeName = event.typeName,
+            primaryColor = primaryColor,
+            onSurfaceVariantColor = onSurfaceVariantColor
+        )
 
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = event.playerName.ifBlank { event.typeName },
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                color = onSurfaceColor
             )
             Text(
                 text = buildString {
@@ -540,7 +669,7 @@ private fun MatchEventRow(event: MatchEventItem, homeName: String, awayName: Str
                     append(if (event.isHomeTeam) homeName else awayName)
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = onSurfaceVariantColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -549,43 +678,50 @@ private fun MatchEventRow(event: MatchEventItem, homeName: String, awayName: Str
 }
 
 @Composable
-private fun EventTypeBadge(typeName: String) {
+private fun EventTypeBadge(
+    typeName: String,
+    primaryColor: Color,
+    onSurfaceVariantColor: Color
+) {
     when {
         typeName.contains("صفراء") -> Box(
             modifier = Modifier
                 .size(width = 12.dp, height = 16.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(Color(0xFFEAB308))
+                .background(Color(0xFFEAB308), CardBadgeShape)
         )
         typeName.contains("حمراء") -> Box(
             modifier = Modifier
                 .size(width = 12.dp, height = 16.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(LivePulseRed)
+                .background(LivePulseRed, CardBadgeShape)
         )
         typeName.contains("تبديل") -> Icon(
             imageVector = Icons.Default.SwapHoriz,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = primaryColor,
             modifier = Modifier.size(18.dp)
         )
         typeName.contains("هدف") -> Icon(
             imageVector = Icons.Default.SportsSoccer,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = primaryColor,
             modifier = Modifier.size(18.dp)
         )
         else -> Icon(
             imageVector = Icons.Default.Circle,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = onSurfaceVariantColor,
             modifier = Modifier.size(10.dp)
         )
     }
 }
 
 @Composable
-private fun MatchStatRow(stat: MatchStatItem) {
+private fun MatchStatRow(
+    stat: MatchStatItem,
+    primaryColor: Color,
+    onSurfaceColor: Color,
+    onSurfaceVariantColor: Color
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -602,26 +738,26 @@ private fun MatchStatRow(stat: MatchStatItem) {
                 style = TabularNumberStyle,
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp,
-                color = MaterialTheme.colorScheme.primary
+                color = primaryColor
             )
             Text(
                 text = stat.name,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface
+                color = onSurfaceColor
             )
             Text(
                 text = stat.awayValue,
                 style = TabularNumberStyle,
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp,
-                color = MaterialTheme.colorScheme.onSurface
+                color = onSurfaceColor
             )
         }
         LinearProgressIndicator(
             progress = { stat.homeFraction },
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f),
+            color = primaryColor,
+            trackColor = onSurfaceVariantColor.copy(alpha = 0.22f),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(6.dp)
@@ -631,109 +767,106 @@ private fun MatchStatRow(stat: MatchStatItem) {
 }
 
 @Composable
-private fun LineupsComparisonSection(game: LiveGameDetails) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        TeamLineupCard(
-            teamName = game.homeName,
-            formation = game.homeFormation,
-            players = game.homeLineup,
-            isHome = true
-        )
-        TeamLineupCard(
-            teamName = game.awayName,
-            formation = game.awayFormation,
-            players = game.awayLineup,
-            isHome = false
-        )
-    }
-}
-
-@Composable
 private fun TeamLineupCard(
     teamName: String,
     formation: String?,
     players: List<LineupPlayer>,
-    isHome: Boolean
+    isHome: Boolean,
+    surfaceColor: Color,
+    surfaceVariantColor: Color,
+    primaryColor: Color,
+    onSurfaceColor: Color,
+    onSurfaceVariantColor: Color,
+    dividerColor: Color
 ) {
-    val starters = players.filter { it.isStarter }
-    val subs = players.filter { !it.isStarter }
-    val headerAccent = if (isHome) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    val starters = remember(players) { players.filter { it.isStarter } }
+    val subs = remember(players) { players.filter { !it.isStarter } }
+    val headerAccent = if (isHome) primaryColor else onSurfaceColor
 
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(surfaceColor, DetailCardShape)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = teamName,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = headerAccent
-                )
-                if (!formation.isNullOrBlank()) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = MaterialTheme.shapes.small
-                    ) {
-                        Text(
-                            text = formation,
-                            style = TabularNumberStyle,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = headerAccent,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = teamName,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = headerAccent
+            )
+            if (!formation.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .background(surfaceVariantColor, SmallPillShape)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = formation,
+                        style = TabularNumberStyle,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        color = headerAccent
+                    )
                 }
             }
+        }
 
-            if (starters.isNotEmpty()) {
-                Text(
-                    text = "التشكيلة الأساسية",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+        if (starters.isNotEmpty()) {
+            Text(
+                text = "التشكيلة الأساسية",
+                style = MaterialTheme.typography.labelMedium,
+                color = onSurfaceVariantColor
+            )
+            starters.forEach { p ->
+                LineupPlayerRow(
+                    player = p,
+                    highlight = isHome,
+                    primaryColor = primaryColor,
+                    surfaceVariantColor = surfaceVariantColor,
+                    onSurfaceColor = onSurfaceColor,
+                    onSurfaceVariantColor = onSurfaceVariantColor
                 )
-                starters.forEach { p ->
-                    LineupPlayerRow(player = p, highlight = isHome)
-                }
             }
-            if (subs.isNotEmpty()) {
-                HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        }
+        if (subs.isNotEmpty()) {
+            HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+            Text(
+                text = "البدلاء",
+                style = MaterialTheme.typography.labelMedium,
+                color = onSurfaceVariantColor
+            )
+            subs.forEach { p ->
+                LineupPlayerRow(
+                    player = p,
+                    highlight = false,
+                    primaryColor = primaryColor,
+                    surfaceVariantColor = surfaceVariantColor,
+                    onSurfaceColor = onSurfaceColor,
+                    onSurfaceVariantColor = onSurfaceVariantColor
                 )
-                Text(
-                    text = "البدلاء",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                subs.forEach { p ->
-                    LineupPlayerRow(player = p, highlight = false)
-                }
             }
         }
     }
 }
 
 @Composable
-private fun LineupPlayerRow(player: LineupPlayer, highlight: Boolean) {
-    val badgeBg = if (highlight) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant
-    }
-    val badgeText = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+private fun LineupPlayerRow(
+    player: LineupPlayer,
+    highlight: Boolean,
+    primaryColor: Color,
+    surfaceVariantColor: Color,
+    onSurfaceColor: Color,
+    onSurfaceVariantColor: Color
+) {
+    val badgeBg = if (highlight) primaryColor.copy(alpha = 0.14f) else surfaceVariantColor
+    val badgeText = if (highlight) primaryColor else onSurfaceVariantColor
 
     Row(
         modifier = Modifier
@@ -742,20 +875,19 @@ private fun LineupPlayerRow(player: LineupPlayer, highlight: Boolean) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Surface(
-            color = badgeBg,
-            shape = CircleShape,
-            modifier = Modifier.size(30.dp)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(30.dp)
+                .background(badgeBg, CircleShape)
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = player.jerseyNumber?.toString() ?: "-",
-                    style = TabularNumberStyle,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    color = badgeText
-                )
-            }
+            Text(
+                text = player.jerseyNumber?.toString() ?: "-",
+                style = TabularNumberStyle,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                color = badgeText
+            )
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -763,28 +895,29 @@ private fun LineupPlayerRow(player: LineupPlayer, highlight: Boolean) {
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                color = onSurfaceColor
             )
             if (player.position.isNotBlank()) {
                 Text(
                     text = player.position,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = onSurfaceVariantColor
                 )
             }
         }
         if (!player.rating.isNullOrBlank()) {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(6.dp)
+            Box(
+                modifier = Modifier
+                    .background(surfaceVariantColor, RatingPillShape)
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
                 Text(
                     text = player.rating,
                     style = TabularNumberStyle,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    color = primaryColor
                 )
             }
         }
@@ -792,7 +925,7 @@ private fun LineupPlayerRow(player: LineupPlayer, highlight: Boolean) {
 }
 
 @Composable
-private fun EmptyMatchCenterInfo(message: String) {
+private fun EmptyMatchCenterInfo(message: String, onSurfaceVariantColor: Color) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -803,13 +936,13 @@ private fun EmptyMatchCenterInfo(message: String) {
         Icon(
             imageVector = Icons.Outlined.SportsSoccer,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = onSurfaceVariantColor,
             modifier = Modifier.size(36.dp)
         )
         Text(
             text = message,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = onSurfaceVariantColor,
             textAlign = TextAlign.Center
         )
     }

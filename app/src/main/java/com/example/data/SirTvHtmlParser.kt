@@ -81,7 +81,52 @@ object SirTvHtmlParser {
 
     fun unescapeHtml(raw: String): String {
         if (raw.isBlank()) return ""
-        return HtmlCompat.fromHtml(raw, HtmlCompat.FROM_HTML_MODE_LEGACY)
+        if (!raw.contains('&')) {
+            return raw.replace('\u00A0', ' ').trim()
+        }
+        val sb = StringBuilder(raw.length)
+        var i = 0
+        val len = raw.length
+        var hasUnknownNamedEntity = false
+        while (i < len) {
+            val c = raw[i]
+            if (c == '&') {
+                val semi = raw.indexOf(';', startIndex = i + 1)
+                if (semi in (i + 2)..(i + 10)) {
+                    val entity = raw.substring(i + 1, semi)
+                    val decoded: Char? = when {
+                        entity == "amp" -> '&'
+                        entity == "lt" -> '<'
+                        entity == "gt" -> '>'
+                        entity == "quot" -> '"'
+                        entity == "apos" || entity == "#039" || entity == "#39" -> '\''
+                        entity == "nbsp" -> ' '
+                        entity == "ndash" -> '-'
+                        entity == "mdash" -> '-'
+                        entity == "laquo" -> '«'
+                        entity == "raquo" -> '»'
+                        entity.startsWith("#x") || entity.startsWith("#X") ->
+                            entity.substring(2).toIntOrNull(16)?.toChar()
+                        entity.startsWith("#") ->
+                            entity.substring(1).toIntOrNull(10)?.toChar()
+                        else -> {
+                            hasUnknownNamedEntity = true
+                            null
+                        }
+                    }
+                    if (decoded != null) {
+                        sb.append(decoded)
+                        i = semi + 1
+                        continue
+                    }
+                }
+            }
+            sb.append(if (c == '\u00A0') ' ' else c)
+            i++
+        }
+        val fast = sb.toString().trim()
+        if (!hasUnknownNamedEntity) return fast
+        return HtmlCompat.fromHtml(fast, HtmlCompat.FROM_HTML_MODE_LEGACY)
             .toString()
             .replace('\u00A0', ' ')
             .trim()
@@ -292,6 +337,14 @@ object SirTvHtmlParser {
             val pts = stripTags(tds[5].groupValues[2]).toIntOrNull() ?: 0
 
             if (teamName.isNotBlank()) {
+                val parsedColor = if (!zoneColor.isNullOrBlank()) {
+                    try {
+                        android.graphics.Color.parseColor(zoneColor.trim())
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else null
+
                 rows.add(
                     StandingRow(
                         position = pos,
@@ -303,7 +356,8 @@ object SirTvHtmlParser {
                         goalDiff = gd,
                         points = pts,
                         zoneColorHex = zoneColor,
-                        groupName = currentGroup
+                        groupName = currentGroup,
+                        zoneColorArgb = parsedColor
                     )
                 )
             }
